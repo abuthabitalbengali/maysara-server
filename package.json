@@ -1,15 +1,15 @@
 {
   "name": "maysara-server",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Maysara Relay Server",
+  "main": "server.js",
+  "type": "commonjs",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node server.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
   "dependencies": {
     "ws": "^8.19.0"
   }

@@ -1,63 +1,75 @@
-// ============================
-// Maysara Relay Server
-// ============================
+const WebSocket = require("ws");
+const crypto = require("crypto");
 
-const WebSocket = require('ws');
 const wss = new WebSocket.Server({ port: process.env.PORT || 8080 });
 
-// Maps to track users and group rooms
-const rooms = new Map();   // roomName -> Set of clients
-const users = new Map();   // username -> ws
+const users = new Map(); // username -> { passwordHash, ws }
+const rooms = new Map();
 
-wss.on('connection', (ws) => {
-  let username = null;
+function hash(password) {
+  return crypto.createHash("sha256").update(password).digest("hex");
+}
 
-  ws.on('message', (data) => {
+wss.on("connection", (ws) => {
+  let currentUser = null;
+
+  ws.on("message", (data) => {
+    let msg;
     try {
-      const msg = JSON.parse(data.toString());
+      msg = JSON.parse(data.toString());
+    } catch {
+      return;
+    }
 
-      // Register a new user
-      if (msg.type === 'register') {
-        username = msg.username;
-        users.set(username, ws);
-        console.log(`${username} connected`);
+    // SIGNUP
+    if (msg.type === "signup") {
+      if (users.has(msg.username)) {
+        ws.send(JSON.stringify({ status: "error", error: "Username taken" }));
         return;
       }
 
-      // Direct message (DM)
-      if (msg.type === 'dm' && msg.to && users.has(msg.to)) {
-        const peer = users.get(msg.to);
-        if (peer.readyState === WebSocket.OPEN) peer.send(JSON.stringify(msg));
+      users.set(msg.username, {
+        passwordHash: hash(msg.password),
+        ws
+      });
+
+      currentUser = msg.username;
+      ws.send(JSON.stringify({ status: "ok" }));
+      return;
+    }
+
+    // LOGIN
+    if (msg.type === "login") {
+      const user = users.get(msg.username);
+      if (!user || user.passwordHash !== hash(msg.password)) {
+        ws.send(JSON.stringify({ status: "error", error: "Invalid login" }));
+        return;
       }
 
-      // Group message
-      if (msg.type === 'group' && msg.room && rooms.has(msg.room)) {
-        for (const member of rooms.get(msg.room)) {
-          if (member !== ws && member.readyState === WebSocket.OPEN) {
-            member.send(JSON.stringify(msg));
-          }
-        }
-      }
+      user.ws = ws;
+      currentUser = msg.username;
+      ws.send(JSON.stringify({ status: "ok" }));
+      return;
+    }
 
-      // Join a group
-      if (msg.type === 'join-group') {
-        if (!rooms.has(msg.room)) rooms.set(msg.room, new Set());
-        rooms.get(msg.room).add(ws);
+    // DM
+    if (msg.type === "dm" && users.has(msg.to)) {
+      const peer = users.get(msg.to).ws;
+      if (peer && peer.readyState === WebSocket.OPEN) {
+        peer.send(JSON.stringify({
+          type: "dm",
+          from: currentUser,
+          message: msg.message
+        }));
       }
-
-    } catch (err) {
-      console.error('Failed to handle message:', err);
     }
   });
 
-  // Remove user on disconnect
-  ws.on('close', () => {
-    if (username) users.delete(username);
-    for (const [roomName, members] of rooms.entries()) {
-      members.delete(ws);
+  ws.on("close", () => {
+    if (currentUser && users.has(currentUser)) {
+      users.get(currentUser).ws = null;
     }
-    console.log(`${username || 'Unknown user'} disconnected`);
   });
 });
 
-console.log('Maysara Relay Server running on port', process.env.PORT || 8080);
+console.log("Maysara server running");
